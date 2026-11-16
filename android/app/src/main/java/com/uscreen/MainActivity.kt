@@ -8,10 +8,13 @@ import android.os.Bundle
 import android.util.Log
 import android.view.SurfaceView
 import android.view.KeyEvent
-import android.widget.EditText
+
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.InputConnection
 import android.text.InputType
 import android.view.View
 import android.view.WindowInsetsController
+import android.view.inputmethod.EditorInfo
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -450,7 +453,7 @@ fun UScreenMain(
     var showStats by remember { mutableStateOf(prefs?.showStats ?: false) }
     var touchOn by remember { mutableStateOf(prefs?.touchEnabled ?: true) }
     var keyboardForwarding by remember { mutableStateOf(prefs?.keyboardForwarding ?: true) }
-    var keyboardInput by remember { mutableStateOf<EditText?>(null) }
+    var keyboardTarget by remember { mutableStateOf<View?>(null) }
     var keyboardVisible by remember { mutableStateOf(false) }
     var touchpadOn by remember { mutableStateOf(prefs?.touchpadMode ?: false) }
     var touchpadSpeedPct by remember { mutableStateOf(prefs?.touchpadSpeed ?: 100) }
@@ -464,7 +467,7 @@ fun UScreenMain(
             // The AndroidView is attached after this composition. Post the show
             // request so the IME sees an attached, focused editor.
             withFrameNanos { }
-            keyboardInput?.let { input ->
+            keyboardTarget?.let { input ->
                 input.post {
                     input.requestFocus()
                     (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
@@ -557,21 +560,71 @@ fun UScreenMain(
         if (keyboardVisible) {
             AndroidView(
                 factory = { ctx ->
-                    EditText(ctx).apply {
-                        inputType = InputType.TYPE_CLASS_TEXT
-                        isSingleLine = true
-                        alpha = 0f
-                        isFocusableInTouchMode = true
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        setTextColor(android.graphics.Color.TRANSPARENT)
-                        setHintTextColor(android.graphics.Color.TRANSPARENT)
-                        setPadding(0, 0, 0, 0)
-                    }.also { keyboardInput = it }
+                    // A plain View that hands keystrokes straight to the input
+                    // socket. EditText would consume the soft keyboard's keys
+                    // and store them in a hidden buffer instead of forwarding.
+                    object : View(ctx) {
+                        init {
+                            isFocusable = true
+                            isFocusableInTouchMode = true
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        }
+
+                        override fun onCheckIsTextEditor(): Boolean = true
+
+                        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+                            outAttrs.inputType = InputType.TYPE_CLASS_TEXT
+                            outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE or
+                                EditorInfo.IME_FLAG_NO_FULLSCREEN or
+                                EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                            return ForwardingInputConnection(this, true)
+                        }
+
+                        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+                            sendEvent(event)
+                            return true
+                        }
+
+                        override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+                            sendEvent(event)
+                            return true
+                        }
+
+                        override fun onKeyMultiple(
+                            keyCode: Int,
+                            repeatCount: Int,
+                            event: KeyEvent
+                        ): Boolean {
+                            sendEvent(event)
+                            return true
+                        }
+
+                        private fun sendEvent(event: KeyEvent) {
+                            if (prefs?.keyboardForwarding != true) return
+                            val capture = touchCapture ?: return
+                            val action = when (event.action) {
+                                KeyEvent.ACTION_DOWN -> 0
+                                KeyEvent.ACTION_UP -> 1
+                                else -> return
+                            }
+                            capture.sendKey(event.keyCode, action, event.metaState)
+                        }
+
+                        private inner class ForwardingInputConnection(
+                            view: View,
+                            fullEditor: Boolean
+                        ) : BaseInputConnection(view, fullEditor) {
+                            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                                sendEvent(event)
+                                return true
+                            }
+                        }
+                    }.also { keyboardTarget = it }
                 },
                 modifier = Modifier.align(Alignment.TopStart).size(1.dp)
             )
         } else {
-            keyboardInput = null
+            keyboardTarget = null
         }
 
         // Stats and the manual OSK control share the top-left corner.
@@ -593,7 +646,7 @@ fun UScreenMain(
                 if (keyboardForwarding) {
                     IconButton(
                         onClick = {
-                            val input = keyboardInput
+                            val input = keyboardTarget
                             if (keyboardVisible && input != null) {
                                 (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                                     .hideSoftInputFromWindow(input.windowToken, 0)
