@@ -133,6 +133,13 @@ static long long g_grab_sum_us = 0;     /* evdi_grab_pixels duration */
 static int g_grab_n = 0;
 static int g_immediate_n = 0;           /* requests the kernel answered at once */
 static int g_empty_n = 0;               /* grabs that returned no damaged rects */
+/* Split of the capture→fifo figure: the BGRA→NV12 conversion runs on the
+   grabber thread, the FIFO hand-over on the writer. Knowing which half eats
+   the frame period is what decides where the fix belongs. */
+static long long g_conv_sum_us = 0;
+static int g_conv_n = 0;
+static long long g_wr_sum_us = 0;
+static int g_wr_n = 0;
 /* Request the next frame as soon as the previous one has been grabbed
    instead of waiting for the next period tick. USCREEN_NO_PIPELINE=1 restores
    the strictly paced cycle for comparison. */
@@ -576,7 +583,10 @@ static void publish_frame(void) {
         return;  /* writer retains the last frame and its normal idle keepalive */
 
     /* Only the rows this particular buffer is missing. */
+    long long conv_t0 = now_us();
     bgra_to_nv12(g_framebuffer, g_fill, g_dirty_fill);
+    g_conv_sum_us += now_us() - conv_t0;
+    g_conv_n++;
     g_reference_valid = g_reference_frame && g_mode_bpp == 4;
     memset(g_dirty_fill, 0, (size_t)g_dirty_bytes);
 
@@ -954,6 +964,7 @@ static void *writer_thread(void *arg) {
            An unbounded write() here would wedge the whole helper. */
         const unsigned char *ptr = g_write;
         size_t remaining = (size_t)size;
+        long long wr_t0 = now_us();
         while (remaining > 0 && g_running) {
             struct pollfd wfd = { .fd = g_capture_fifo_fd, .events = POLLOUT };
             int pr = poll(&wfd, 1, 250);
@@ -975,6 +986,10 @@ static void *writer_thread(void *arg) {
             remaining -= (size_t)written;
         }
         g_writer_busy = 0;
+        if (remaining == 0) {
+            g_wr_sum_us += now_us() - wr_t0;
+            g_wr_n++;
+        }
 
         /* Only freshly grabbed frames say anything about capture latency;
            keepalive repeats would report the age of stale content. */
@@ -1113,6 +1128,12 @@ static void run_event_loop(evdi_handle handle) {
                         snapshot[n / 2] / 1000.0,
                         snapshot[(int)((n - 1) * 0.95)] / 1000.0, n);
             }
+            fprintf(stderr,
+                    "[evdi-helper] split: convert avg %.1fms (%d), fifo write avg %.1fms (%d)\n",
+                    g_conv_n ? (double)g_conv_sum_us / 1000.0 / g_conv_n : 0.0, g_conv_n,
+                    g_wr_n ? (double)g_wr_sum_us / 1000.0 / g_wr_n : 0.0, g_wr_n);
+            g_conv_sum_us = 0; g_conv_n = 0;
+            g_wr_sum_us = 0; g_wr_n = 0;
 
             stats_grab_base = g_grab_count;
             last_stats_ms = now;

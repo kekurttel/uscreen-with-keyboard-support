@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.SurfaceView
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 
 import android.view.inputmethod.BaseInputConnection
@@ -73,7 +74,8 @@ class MainActivity : ComponentActivity() {
         // not filter by SOURCE_KEYBOARD because some Bluetooth keyboards report
         // a combined keyboard/dpad source.
         val capture = touchCapture ?: return super.dispatchKeyEvent(event)
-        capture.sendKey(event.keyCode, action, event.metaState)
+        val code = if (event.scanCode == 86) 86 else event.keyCode
+        capture.sendKey(code, action, event.metaState)
         return true
     }
 
@@ -607,7 +609,166 @@ fun UScreenMain(
                                 KeyEvent.ACTION_UP -> 1
                                 else -> return
                             }
-                            capture.sendKey(event.keyCode, action, event.metaState)
+                            val code = if (event.scanCode == 86) 86 else event.keyCode
+                            capture.sendKey(code, action, event.metaState)
+                        }
+
+                        private fun sendChar(capture: TouchCapture, c: Char) {
+                            when (c) {
+                                ' ' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SPACE, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SPACE, 1, 0)
+                                }
+                                '\n' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_ENTER, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_ENTER, 1, 0)
+                                }
+                                '\t' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_TAB, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_TAB, 1, 0)
+                                }
+                                'ğ' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_LEFT_BRACKET, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_LEFT_BRACKET, 1, 0)
+                                }
+                                'Ğ' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_LEFT_BRACKET, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_LEFT_BRACKET, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                'ü' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_RIGHT_BRACKET, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_RIGHT_BRACKET, 1, 0)
+                                }
+                                'Ü' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_RIGHT_BRACKET, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_RIGHT_BRACKET, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                'ş' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SEMICOLON, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SEMICOLON, 1, 0)
+                                }
+                                'Ş' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SEMICOLON, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SEMICOLON, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                'i' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_APOSTROPHE, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_APOSTROPHE, 1, 0)
+                                }
+                                'İ' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_APOSTROPHE, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_APOSTROPHE, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                'ı' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_I, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_I, 1, 0)
+                                }
+                                'I' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_I, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_I, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                'ö' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_COMMA, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_COMMA, 1, 0)
+                                }
+                                'Ö' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_COMMA, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_COMMA, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                'ç' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_PERIOD, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_PERIOD, 1, 0)
+                                }
+                                'Ç' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_PERIOD, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_PERIOD, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                in 'a'..'z' -> {
+                                    val k = KeyEvent.KEYCODE_A + (c - 'a')
+                                    capture.sendKey(k, 0, 0)
+                                    capture.sendKey(k, 1, 0)
+                                }
+                                in 'A'..'Z' -> {
+                                    val k = KeyEvent.KEYCODE_A + (c - 'A')
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(k, 0, 0)
+                                    capture.sendKey(k, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                in '0'..'9' -> {
+                                    val k = KeyEvent.KEYCODE_0 + (c - '0')
+                                    capture.sendKey(k, 0, 0)
+                                    capture.sendKey(k, 1, 0)
+                                }
+                                '.' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SLASH, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SLASH, 1, 0)
+                                }
+                                ':' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SLASH, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SLASH, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                ',' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_BACKSLASH, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_BACKSLASH, 1, 0)
+                                }
+                                ';' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_BACKSLASH, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_BACKSLASH, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                '-' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_EQUALS, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_EQUALS, 1, 0)
+                                }
+                                '_' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_EQUALS, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_EQUALS, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                '<' -> {
+                                    capture.sendKey(86, 0, 0)
+                                    capture.sendKey(86, 1, 0)
+                                }
+                                '>' -> {
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0)
+                                    capture.sendKey(86, 0, 0)
+                                    capture.sendKey(86, 1, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_SHIFT_LEFT, 1, 0)
+                                }
+                                else -> {
+                                    val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+                                        .getEvents(charArrayOf(c))
+                                    if (events != null) {
+                                        for (ev in events) {
+                                            val act = when (ev.action) {
+                                                KeyEvent.ACTION_DOWN -> 0
+                                                KeyEvent.ACTION_UP -> 1
+                                                else -> continue
+                                            }
+                                            capture.sendKey(ev.keyCode, act, ev.metaState)
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         private inner class ForwardingInputConnection(
@@ -616,6 +777,34 @@ fun UScreenMain(
                         ) : BaseInputConnection(view, fullEditor) {
                             override fun sendKeyEvent(event: KeyEvent): Boolean {
                                 sendEvent(event)
+                                return true
+                            }
+
+                            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                                if (prefs?.keyboardForwarding != true || text == null) return true
+                                val capture = touchCapture ?: return true
+                                for (i in 0 until text.length) {
+                                    sendChar(capture, text[i])
+                                }
+                                return true
+                            }
+
+                            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                                if (prefs?.keyboardForwarding != true) return true
+                                val capture = touchCapture ?: return true
+                                val count = if (beforeLength > 0) beforeLength else 1
+                                for (i in 0 until count) {
+                                    capture.sendKey(KeyEvent.KEYCODE_DEL, 0, 0)
+                                    capture.sendKey(KeyEvent.KEYCODE_DEL, 1, 0)
+                                }
+                                return true
+                            }
+
+                            override fun performEditorAction(actionCode: Int): Boolean {
+                                if (prefs?.keyboardForwarding != true) return true
+                                val capture = touchCapture ?: return true
+                                capture.sendKey(KeyEvent.KEYCODE_ENTER, 0, 0)
+                                capture.sendKey(KeyEvent.KEYCODE_ENTER, 1, 0)
                                 return true
                             }
                         }

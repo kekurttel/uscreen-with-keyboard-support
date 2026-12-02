@@ -898,7 +898,12 @@ impl CaptureManager {
             let bufsize_k = (bitrate / fps.max(1)).max(200);
             encoder_args.extend_from_slice(&[
                 "-preset".into(),
-                "p1".into(),
+                // p1 is the fast preset meant for 4K60 on the smallest chips;
+                // at this resolution on a laptop GPU it leaves a lot of bits
+                // on the table and the desktop looks soft and blocky. p4
+                // ("balanced") still encodes far faster than 60 fps here while
+                // spending the same bitrate on a visibly cleaner picture.
+                "p4".into(),
                 "-tune".into(),
                 "ull".into(),
                 "-zerolatency".into(),

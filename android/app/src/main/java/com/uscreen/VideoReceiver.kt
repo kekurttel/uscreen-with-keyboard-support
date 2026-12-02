@@ -39,11 +39,21 @@ class VideoReceiver {
          * negligible next to the pen event rate.
          */
         const val ACK_EVERY = 1
-        /** Presentation timestamp step per frame, see ptsFor(). */
-        const val PTS_STEP_US = 10_000L
-
         /** Frames of arrival history kept for the decode-time split. */
         const val ARRIVAL_RING = 64
+
+        /**
+         * How far the frame on screen may fall behind the newest one that has
+         * arrived before it is stale enough to drop instead of draw.
+         *
+         * A host sending 90 fps into a 60 Hz panel queues 30 extra frames a
+         * second, and the queue never drains: the picture fell further and
+         * further behind (200 ms → nearly a second) until the decoder was
+         * declared stuck and reset, which is what the freezing was. Four
+         * frames is under 70 ms at 60 Hz — invisible while typing, small
+         * enough that the backlog cannot grow.
+         */
+        const val MAX_LAG_FRAMES = 4
     }
 
     private var socket: Socket? = null
@@ -101,14 +111,38 @@ class VideoReceiver {
     @Volatile private var decoderTier = 0
 
     /**
-     * Sequence number ↔ presentation timestamp. The host's sequence number
-     * rides in the PTS so the render callback can identify the frame, but a
-     * PTS that advances by one microsecond per frame is not a timestamp any
-     * decoder has seen before, and some treat it as the frame being late.
-     * Ten milliseconds a step is monotonic, plausible, and still divides out.
+     * Sequence number ↔ presentation timestamp.
+     *
+     * The PTS must be a real clock: MediaCodec and the compositor schedule
+     * against it, and an invented one (this used to be `seq * 10ms`) only
+     * matches wall time at exactly 100 fps. At any other rate it drifts
+     * steadily into the past and every frame looks late. Frames are stamped
+     * with the monotonic clock as they are fed in, and the host's sequence
+     * number rides in a side table keyed by that stamp.
      */
-    private fun ptsFor(seq: Int): Long = (seq.toLong() and 0xFFFFFFFFL) * PTS_STEP_US
-    private fun seqFromPts(pts: Long): Int = (pts / PTS_STEP_US).toInt()
+    private val ptsToSeq = object : java.util.LinkedHashMap<Long, Int>(128, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Int>?): Boolean =
+            size > 512
+    }
+    private var lastPtsUs = 0L
+
+    /** Monotonic microseconds, strictly increasing even if two frames share a tick. */
+    private fun nextPts(): Long {
+        var pts = System.nanoTime() / 1000L
+        if (pts <= lastPtsUs) pts = lastPtsUs + 1
+        lastPtsUs = pts
+        return pts
+    }
+
+    private fun ptsFor(seq: Int): Long = synchronized(ptsToSeq) {
+        val pts = nextPts()
+        ptsToSeq[pts] = seq
+        pts
+    }
+
+    /** Returns -1 once the mapping has been evicted, i.e. a very late frame. */
+    private fun seqFromPts(pts: Long): Int =
+        synchronized(ptsToSeq) { ptsToSeq[pts] } ?: -1
 
     private fun softwareDecoderName(): String =
         if (mimeType == MIME_TYPE_HEVC) "c2.android.hevc.decoder" else "c2.android.avc.decoder"
@@ -155,6 +189,14 @@ class VideoReceiver {
         arrivalWrite = (arrivalWrite + 1) % (ARRIVAL_RING * 1024)
     }
 
+    /** Sequence number of the newest frame read off the socket, or -1. */
+    private fun newestArrivedSeq(): Int {
+        val w = arrivalWrite
+        if (w == 0) return -1
+        val i = (w - 1 + ARRIVAL_RING) % ARRIVAL_RING
+        return if (arrivalNanos[i] != 0L) arrivalSeq[i] else -1
+    }
+
     /** Microseconds between the frame arriving and it being on screen, or -1. */
     private fun decodeMicrosFor(seq: Int): Int {
         for (n in 0 until ARRIVAL_RING) {
@@ -198,6 +240,8 @@ class VideoReceiver {
     // Stats
     private val frameCounter = AtomicInteger(0)
     private val byteCounter = AtomicLong(0)
+    /** Frames decoded but not drawn because newer ones had already arrived. */
+    private val droppedLate = AtomicLong(0)
     @Volatile var currentFps = 0f; private set
     @Volatile var currentMbps = 0f; private set
 
@@ -358,17 +402,29 @@ class VideoReceiver {
                     val index = codec.dequeueOutputBuffer(info, 10_000) // 10ms
                     if (index >= 0) {
                         val seq = seqFromPts(info.presentationTimeUs)
-                        codec.releaseOutputBuffer(index, true)
+                        val newest = newestArrivedSeq()
+                        val lag = if (seq >= 0 && newest >= 0) newest - seq else 0
                         lastOutputNanos = System.nanoTime()
                         queuedSinceOutput.set(0)
                         // One frame out is not recovery: a decoder that only
                         // ever produces keyframes shows exactly one frame per
                         // restart. Thirty in a row is.
                         if (++outputsSinceStall >= 30) outputStalls = 0
-                        noteReleased(seq)
-                        frameCounter.incrementAndGet()
-                        rendered++
-                        if (rendered <= 2) Log.i(TAG, "Rendered output frame #$rendered")
+                        if (lag > MAX_LAG_FRAMES) {
+                            // Stale picture: frames behind it are already here.
+                            // Drawing it first would only deepen a backlog the
+                            // display can never catch up with. Skipping the
+                            // render keeps every reference frame the decoder
+                            // holds — only the output is discarded.
+                            codec.releaseOutputBuffer(index, false)
+                            droppedLate.incrementAndGet()
+                        } else {
+                            codec.releaseOutputBuffer(index, true)
+                            noteReleased(seq)
+                            frameCounter.incrementAndGet()
+                            rendered++
+                            if (rendered <= 2) Log.i(TAG, "Rendered output frame #$rendered")
+                        }
                     } else if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         Log.i(TAG, "Decoder output format: ${codec.outputFormat}")
                     }
@@ -415,6 +471,10 @@ class VideoReceiver {
                     delay(1000)
                     currentFps = frameCounter.getAndSet(0).toFloat()
                     currentMbps = byteCounter.getAndSet(0) * 8f / 1_000_000f
+                    val dropped = droppedLate.getAndSet(0)
+                    if (dropped > 0) {
+                        Log.i(TAG, "Dropped $dropped late frame(s) to keep the picture live")
+                    }
                 }
             }
         }

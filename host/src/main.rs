@@ -1680,7 +1680,19 @@ fn is_fake_serial(serial: &str) -> bool {
 async fn pick_device(devices: &[String], current: Option<&str>) -> Option<String> {
     if let Some(cur) = current {
         if devices.iter().any(|d| d == cur) {
-            return Some(cur.to_string());
+            // Keep current device if it is the only device, or if it actually has
+            // the app installed. If another device attached has the app while
+            // `cur` does not (e.g. phone was connected first, then tablet plugged in),
+            // fall through to switch to the tablet.
+            let cur_has_app = tokio::process::Command::new("adb")
+                .args(["-s", cur, "shell", "pm", "path", "com.uscreen"])
+                .output()
+                .await
+                .map(|o| !o.stdout.is_empty())
+                .unwrap_or(false);
+            if cur_has_app || devices.len() == 1 {
+                return Some(cur.to_string());
+            }
         }
     }
     let usb: Vec<&String> = devices
